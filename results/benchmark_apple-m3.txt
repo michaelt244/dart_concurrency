@@ -1,0 +1,85 @@
+Machine:  Mac15,3, Apple M3
+Cores:    8 (4 performance + 4 efficiency)
+Memory:   16 GB
+OS:       macOS 27.2.1
+Dart:     Dart SDK version: 3.14.1 (stable) (Tue Nov 17 00:01:24 2026 -0800) on "macos_arm64"
+Date:     2026-11-29
+
+================================================================
+1) JIT (the README's main command)
+   dart run bin/generate_corpus.dart
+   dart run bin/wordfreq.dart data
+================================================================
+Corpus:    16 files, 43.0 MB in "data"
+CPU cores: 8
+Runs:      each version runs 3 time(s); median time shown
+
+Version                       Time   Speedup   Same result?
+------------------------------------------------------------
+sequential                1,839 ms     1.00x   (baseline)
+parallel, 1 isolate       1,837 ms     1.00x   yes
+parallel, 2 isolates        993 ms     1.85x   yes
+parallel, 4 isolates        545 ms     3.37x   yes
+parallel, 8 isolates        600 ms     3.06x   yes
+
+Total words:  8,000,000
+Unique words: 5,000
+
+Top 10 words:
+  1. the                  879,723
+  2. of                   440,213
+  3. and                  293,227
+  4. to                   219,704
+  5. a                    176,494
+  6. in                   146,557
+  7. is                   125,151
+  8. it                   109,859
+  9. you                   97,961
+ 10. that                  87,659
+
+Check passed: every parallel run produced exactly the same word counts as the sequential run.
+
+================================================================
+2) AOT native executable (README step 4, optional)
+   dart compile exe bin/wordfreq.dart -o wordfreq
+   ./wordfreq data
+================================================================
+Corpus:    16 files, 43.0 MB in "data"
+CPU cores: 8
+Runs:      each version runs 3 time(s); median time shown
+
+Version                       Time   Speedup   Same result?
+------------------------------------------------------------
+sequential                1,798 ms     1.00x   (baseline)
+parallel, 1 isolate       1,806 ms     1.00x   yes
+parallel, 2 isolates        942 ms     1.91x   yes
+parallel, 4 isolates        504 ms     3.56x   yes
+parallel, 8 isolates        396 ms     4.53x   yes
+
+Total words:  8,000,000
+Unique words: 5,000
+
+Top 10 words:
+  1. the                  879,723
+  2. of                   440,213
+  3. and                  293,227
+  4. to                   219,704
+  5. a                    176,494
+  6. in                   146,557
+  7. is                   125,151
+  8. it                   109,859
+  9. you                   97,961
+ 10. that                  87,659
+
+Check passed: every parallel run produced exactly the same word counts as the sequential run.
+
+================================================================
+3) Isolation demo
+   dart run bin/isolation_demo.dart
+================================================================
+Main isolate, before:   counter = 0
+Worker isolate:         counter = 1000 (after adding 1 a thousand times)
+Main isolate, after:    counter = 0
+
+The worker changed its own copy of `counter`. The main isolate's copy never changed.
+Data only came back as the message returned by Isolate.run.

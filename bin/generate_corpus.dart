@@ -13,27 +13,27 @@ import 'dart:io';
 import 'dart:math';
 
 /// Common English words, most common first. They make the output readable.
-const commonWords = [
-  'the', 'of', 'and', 'to', 'a', 'in', 'is', 'it', 'you', 'that', 'he',
-  'was', 'for', 'on', 'are', 'with', 'as', 'i', 'his', 'they', 'be', 'at',
-  'one', 'have', 'this', 'from', 'or', 'had', 'by', 'not', 'but', 'what',
-  'some', 'we', 'can', 'out', 'other', 'were', 'all', 'there', 'when', 'up',
-  'use', 'your', 'how', 'said', 'an', 'each', 'she', 'which', 'do', 'their',
-  'time', 'if', 'will', 'way', 'about', 'many', 'then', 'them', 'would',
-  'like', 'so', 'these', 'her', 'long', 'make', 'thing', 'see', 'him', 'two',
-  'has', 'look', 'more', 'day', 'could', 'go', 'come', 'did', 'number',
-  'sound', 'no', 'most', 'people', 'my', 'over', 'know', 'water', 'than',
-  'call', 'first', 'who', 'may', 'down', 'side', 'been', 'now', 'find',
-  "don't", "it's", "can't", 'isolate', 'dart', 'language', 'program',
-];
+/// (Written as one string split on whitespace to keep the list compact.)
+final commonWords = '''
+the of and to a in is it you that he was for on are with as i his they be
+at one have this from or had by not but what some we can out other were
+all there when up use your how said an each she which do their time if
+will way about many then them would like so these her long make thing see
+him two has look more day could go come did number sound no most people
+my over know water than call first who may down side been now find don't
+it's can't isolate dart language program
+'''
+    .trim()
+    .split(RegExp(r'\s+'));
 
 /// Syllables for making up extra, rarer words so the vocabulary is large
 /// (about 5,000 distinct words), like real text.
-const syllables = [
-  'ka', 'lo', 'mi', 'ren', 'ta', 'vor', 'el', 'sun', 'dri', 'pa',
-  'qua', 'nor', 'be', 'fi', 'zan', 'tor', 'li', 'ma', 'ost', 'ver',
-  'shi', 'gal', 'tem', 'ru', 'den', 'cro', 'ix', 'pol', 'har', 'nu',
-];
+final syllables = '''
+ka lo mi ren ta vor el sun dri pa qua nor be fi zan tor li ma ost ver shi
+gal tem ru den cro ix pol har nu
+'''
+    .trim()
+    .split(RegExp(r'\s+'));
 
 const vocabularySize = 5000;
 

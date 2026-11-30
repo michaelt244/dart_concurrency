@@ -66,6 +66,11 @@ Future<void> main(List<String> args) async {
       'median time shown');
   print('');
 
+  // --- Warm-up: one untimed pass. It loads the files into the OS file cache
+  // and lets the JIT compile the counting code, so the first timed version
+  // (sequential) isn't unfairly slowed down by cold-start costs.
+  countFiles(paths);
+
   // --- Sequential baseline: one isolate (the main one) does all the work.
   final (seqTime, seqCounts) =
       await timeIt(options.runs, () async => countFiles(paths));
@@ -84,8 +89,8 @@ Future<void> main(List<String> args) async {
     );
     final matches = sameCounts(seqCounts, counts);
     allMatch = allMatch && matches;
-    printRow("parallel, $n isolate${n == 1 ? '' : 's'}", time, seqTime,
-        matches);
+    printRow(
+        "parallel, $n isolate${n == 1 ? '' : 's'}", time, seqTime, matches);
   }
 
   print('');

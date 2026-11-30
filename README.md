@@ -8,7 +8,7 @@ A Dart program that counts words in a bunch of text files, then does it again us
 
 ## Goals
 
-1asd :e; **Learn Dart's concurrency model by using it.** Dart doesn't have shared-memory threads like Java. It has **isolates**: workers that each have their own memory and talk only by sending messages.
+1. **Learn Dart's concurrency model by using it.** Dart doesn't have shared-memory threads like Java. It has **isolates**: workers that each have their own memory and talk only by sending messages.
 2. **Solve a real problem that benefits from parallelism.** Counting words across tens of megabytes of text is CPU-heavy work that splits naturally across cores.
 3. **Measure the difference.** Run the same job sequentially and with 1, 2, 4, … isolates, then compare the times.
 4. **Prove the parallel version is correct.** Every parallel run must produce exactly the same word counts as the sequential run, and the program checks this automatically.
@@ -17,7 +17,7 @@ A Dart program that counts words in a bunch of text files, then does it again us
 ## What the program does
 
 1. Finds every `.txt` file in a folder.
-2. **Sequential version:** the main isolate reads every file, splits the text into words, and counts each word in a map (`"the" → 54,795`, …).
+2. **Sequential version:** the main isolate reads every file, splits the text into words, and counts each word in a map (`"the" → 879,723`, …).
 3. **Parallel version:** the files are split into groups of about equal size, and each group goes to its own worker isolate. Each worker counts its files and sends its map back to the main isolate, which merges them.
 4. Prints a table showing how long each version took and the speedup, checks that all versions got the same answer, and lists the most common words.
 
@@ -58,9 +58,19 @@ Official instructions: <https://dart.dev/get-dart>
 
 ```sh
 brew tap dart-lang/dart
-brew trust dart-lang/dart
-brew install dart
+brew trust --formula dart-lang/dart/dart
+brew install dart-lang/dart/dart
 ```
+
+If Homebrew refuses with "Your Xcode is too outdated", skip Homebrew and use the official zip instead (no Xcode needed):
+
+```sh
+curl -fLO https://storage.googleapis.com/dart-archive/channels/stable/release/latest/sdk/dartsdk-macos-arm64-release.zip
+unzip -q dartsdk-macos-arm64-release.zip -d ~          # creates ~/dart-sdk
+export PATH="$HOME/dart-sdk/bin:$PATH"                 # add this line to ~/.zshrc to keep it
+```
+
+(On an Intel Mac, use `dartsdk-macos-x64-release.zip`.)
 
 **Windows** (either one)
 
@@ -132,7 +142,7 @@ This creates `data/book_01.txt` … `data/book_16.txt`: 16 files of 500,000 word
 dart run bin/wordfreq.dart data
 ```
 
-This runs the sequential version, then the parallel version with 1, 2, 4, … isolates (up to your CPU core count). Each version runs 3 times and the median time is reported. Expect it to take somewhere between several seconds and a minute, depending on your machine.
+This does one untimed warm-up pass, then runs the sequential version, then the parallel version with 1, 2, 4, … isolates (up to your CPU core count). Each version runs 3 times and the median time is reported. Expect it to take somewhere between several seconds and a minute, depending on your machine.
 
 ### Step 7: Run the isolation demo
 
@@ -177,10 +187,13 @@ parallel, 4 isolates        NNN ms     N.NNx   yes
 parallel, 8 isolates        NNN ms     N.NNx   yes
 
 Total words:  8,000,000
-Unique words: N,NNN
+Unique words: 5,000
+
 Top 10 words:
-  1. the                  NNN,NNN
+  1. the                  879,723
+  2. of                   440,213
   ...
+ 10. that                  87,659
 
 Check passed: every parallel run produced exactly the same word counts as the sequential run.
 ```
@@ -188,12 +201,13 @@ Check passed: every parallel run produced exactly the same word counts as the se
 - **Time:** the median wall-clock time for that version.
 - **Speedup:** sequential time ÷ this version's time. For example, 3.50x means 3.5 times faster.
 - **Same result?:** whether this run's word counts exactly match the sequential run's.
-- **parallel, 1 isolate:** the same work as sequential plus the cost of starting one isolate. It shows the overhead of using isolates at all.
+- **parallel, 1 isolate:** the same work as sequential plus the cost of starting one isolate and sending its result back. It measures the overhead of using isolates at all. On our machine that overhead was tiny (about 1.00x), because starting an isolate takes milliseconds while the counting takes seconds.
 
 ## Reproducing our results
 
 - **These match our report exactly on any machine:** the corpus (fixed seed), total words, unique words and top-word counts.
 - **These depend on your hardware:** times and speedups. Speedup should grow with the isolate count up to about your number of CPU cores, then level off. It won't be perfectly linear because some work doesn't parallelize: starting the isolates, reading files from disk, and merging the partial results in the main isolate (Amdahl's law).
+- **Our numbers** (Apple M3, 4 performance + 4 efficiency cores, Dart 3.14.1) are in [`results/benchmark_apple-m3.txt`](results/benchmark_apple-m3.txt). With `dart run` (JIT), the best speedup was 3.37x at 4 isolates, and 8 isolates was slightly slower (3.06x). With the AOT executable from step 4, 8 isolates kept improving, to 4.53x.
 
 ---
 
