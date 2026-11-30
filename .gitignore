@@ -1,0 +1,19 @@
+# Dart tooling
+.dart_tool/
+.packages
+build/
+
+# Generated sample data (recreate with: dart run bin/generate_corpus.dart)
+data/
+
+# Compiled executables
+wordfreq
+wordfreq.exe
+
+# Claude Code / AI assistant files and personal notes (keep local only)
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+notes/
+NOTES.md
+*.notes.md

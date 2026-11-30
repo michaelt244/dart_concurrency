@@ -1,0 +1,13 @@
+name: isolate_wordfreq
+description: >-
+  Parallel word-frequency analyzer that compares a sequential version with a
+  version that uses Dart isolates. CSEN 171 term project.
+version: 1.0.0
+publish_to: none
+
+environment:
+  # Dart 3 is required for records and pattern matching.
+  sdk: ^3.0.0
+
+# No third-party packages: everything uses the Dart SDK's core libraries
+# (dart:io, dart:isolate, dart:convert, dart:math).
