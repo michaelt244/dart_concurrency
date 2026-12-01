@@ -1,19 +1,12 @@
-/// Creates a folder of synthetic text files to run the benchmark on.
+/// Makes the test files for the benchmark: 16 files of 500,000 words each
+/// (about 43 MB). It always starts from the same random seed, so every
+/// computer gets exactly the same files and the same word counts.
 ///
-/// The files are generated from a fixed random seed, so every machine gets
-/// byte-for-byte identical files and the word counts are reproducible. The
-/// timings will still differ from machine to machine.
-///
-/// Usage:
 ///   dart run bin/generate_corpus.dart [folder] [--files N] [--words N] [--seed N]
-///
-/// Defaults: folder "data", 16 files, 500000 words per file, seed 171
-/// (about 40 MB in total).
 import 'dart:io';
 import 'dart:math';
 
-/// Common English words, most common first. They make the output readable.
-/// (Written as one string split on whitespace to keep the list compact.)
+/// Real English words, most common first, so the top-10 list looks familiar.
 final commonWords = '''
 the of and to a in is it you that he was for on are with as i his they be
 at one have this from or had by not but what some we can out other were
@@ -26,8 +19,7 @@ it's can't isolate dart language program
     .trim()
     .split(RegExp(r'\s+'));
 
-/// Syllables for making up extra, rarer words so the vocabulary is large
-/// (about 5,000 distinct words), like real text.
+/// Syllables for making up rarer words, so there are 5,000 different words.
 final syllables = '''
 ka lo mi ren ta vor el sun dri pa qua nor be fi zan tor li ma ost ver shi
 gal tem ru den cro ix pol har nu
@@ -75,24 +67,21 @@ void main(List<String> args) {
       'to "${dir.path}" using seed $seed.');
 }
 
-/// The common words first, then made-up words until there are
-/// [vocabularySize] distinct words.
 List<String> buildVocabulary(Random random) {
   final words = <String>{...commonWords};
   while (words.length < vocabularySize) {
-    final syllableCount = 2 + random.nextInt(2); // 2 or 3 syllables
+    final syllableCount = 2 + random.nextInt(2);
     final word = [
       for (var s = 0; s < syllableCount; s++)
         syllables[random.nextInt(syllables.length)],
     ].join();
-    words.add(word); // A Set ignores duplicates.
+    words.add(word);
   }
   return words.toList();
 }
 
-/// Writes [wordCount] words as sentences of 6–20 words, with a capital
-/// letter at the start of each sentence and a period at the end. The
-/// capitals and punctuation exercise the word-matching logic.
+/// Writes sentences of 6-20 words with capitals and periods, so the counter
+/// has to deal with punctuation and case like it would in real text.
 String generateText(
   Random random,
   List<String> vocabulary,
@@ -110,14 +99,13 @@ String generateText(
       buffer.write(w == sentenceLength - 1 ? '.' : ' ');
     }
     written += sentenceLength;
-    // A new paragraph about every 6 sentences, otherwise a space.
     buffer.write(random.nextInt(6) == 0 ? '\n\n' : ' ');
   }
   return buffer.toString();
 }
 
-/// Picks word positions following Zipf's law: in real text, the k-th most
-/// common word appears about 1/k times as often as the most common word.
+/// Picks words the way real text uses them (Zipf's law): the 2nd most common
+/// word shows up about half as often as the 1st, the 3rd about a third, etc.
 class ZipfSampler {
   ZipfSampler(int size) : _cumulative = List<double>.filled(size, 0.0) {
     var total = 0.0;
@@ -129,10 +117,8 @@ class ZipfSampler {
 
   final List<double> _cumulative;
 
-  /// A random position in the vocabulary (0 = most common word).
   int next(Random random) {
     final target = random.nextDouble() * _cumulative.last;
-    // Binary search for the first cumulative weight >= target.
     var low = 0;
     var high = _cumulative.length - 1;
     while (low < high) {

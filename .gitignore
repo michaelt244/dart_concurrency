@@ -17,3 +17,6 @@ CLAUDE.local.md
 notes/
 NOTES.md
 *.notes.md
+
+# Presentation images and scripts (kept local, go in the final ZIP)
+slides/

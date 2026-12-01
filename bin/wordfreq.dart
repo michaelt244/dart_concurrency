@@ -1,242 +1,138 @@
-/// Word-frequency benchmark: sequential vs. Dart isolates.
+/// The main program. Counts words on one core, then with 1, 2, 4, ...
+/// isolates, prints how long each took, and checks that they all got the
+/// same answer.
 ///
-/// Counts how often every word appears across a folder of .txt files, once
-/// sequentially (one isolate does everything) and then in parallel (the files
-/// are split across several worker isolates). It prints a timing table, checks
-/// that every parallel run got exactly the same answer as the sequential run,
-/// and lists the most common words.
+///   dart run bin/wordfreq.dart [folder] [--isolates 1,2,4,8] [--runs N] [--top N]
 import 'dart:io';
 import 'dart:math';
 
 import 'package:isolate_wordfreq/parallel.dart';
 import 'package:isolate_wordfreq/word_count.dart';
 
-const usage = '''
-Usage: dart run bin/wordfreq.dart <folder> [options]
-
-Counts word frequencies across every .txt file in <folder> (including
-subfolders), first sequentially and then in parallel with Dart isolates,
-and compares the run times.
-
-Options:
-  --isolates <list>  Comma-separated isolate counts to test, e.g. 1,2,4,8
-                     (default: 1, 2, 4, ... up to this machine's CPU cores)
-  --runs <n>         How many times to run each version; the median time
-                     is reported (default: 3)
-  --top <n>          How many of the most common words to print (default: 10)
-  -h, --help         Show this message
-''';
-
-/// Parsed command-line options. A Dart 3 record with named fields.
-typedef Options = ({String folder, List<int> isolates, int runs, int top});
-
 Future<void> main(List<String> args) async {
-  if (args.contains('--help') || args.contains('-h')) {
-    print(usage);
-    return;
-  }
-
-  final options = tryParseArgs(args);
-  if (options == null) {
-    exitCode = 64; // Standard exit code for "bad command-line usage".
-    return;
-  }
-
-  if (!Directory(options.folder).existsSync()) {
-    stderr.writeln('Folder not found: "${options.folder}"');
-    stderr.writeln('Tip: run `dart run bin/generate_corpus.dart` to create '
-        'sample data in ./data');
-    exitCode = 66;
-    return;
-  }
-
-  final paths = findTextFiles(options.folder);
-  if (paths.isEmpty) {
-    stderr.writeln('No .txt files found in "${options.folder}".');
-    exitCode = 66;
-    return;
-  }
-
-  final totalBytes =
-      paths.fold<int>(0, (sum, path) => sum + File(path).lengthSync());
-  print('Corpus:    ${paths.length} files, ${formatMegabytes(totalBytes)} '
-      'in "${options.folder}"');
-  print('CPU cores: ${Platform.numberOfProcessors}');
-  print('Runs:      each version runs ${options.runs} time(s); '
-      'median time shown');
-  print('');
-
-  // --- Warm-up: one untimed pass. It loads the files into the OS file cache
-  // and lets the JIT compile the counting code, so the first timed version
-  // (sequential) isn't unfairly slowed down by cold-start costs.
-  countFiles(paths);
-
-  // --- Sequential baseline: one isolate (the main one) does all the work.
-  final (seqTime, seqCounts) =
-      await timeIt(options.runs, () async => countFiles(paths));
-
-  print('${'Version'.padRight(24)}${'Time'.padLeft(10)}'
-      '${'Speedup'.padLeft(10)}   Same result?');
-  print('-' * 60);
-  printRow('sequential', seqTime, seqTime, null);
-
-  // --- Parallel: split the files across n worker isolates.
-  var allMatch = true;
-  for (final n in options.isolates) {
-    final (time, counts) = await timeIt(
-      options.runs,
-      () => countFilesInParallel(paths, n),
-    );
-    final matches = sameCounts(seqCounts, counts);
-    allMatch = allMatch && matches;
-    printRow(
-        "parallel, $n isolate${n == 1 ? '' : 's'}", time, seqTime, matches);
-  }
-
-  print('');
-  print('Total words:  ${withCommas(totalWords(seqCounts))}');
-  print('Unique words: ${withCommas(seqCounts.length)}');
-  print('');
-  print('Top ${options.top} words:');
-  final top = topWords(seqCounts, options.top);
-  for (var i = 0; i < top.length; i++) {
-    final (word, count) = top[i]; // Destructure the (word, count) record.
-    final rank = '${i + 1}.'.padLeft(4);
-    print('$rank ${word.padRight(16)}${withCommas(count).padLeft(12)}');
-  }
-
-  print('');
-  if (allMatch) {
-    print('Check passed: every parallel run produced exactly the same word '
-        'counts as the sequential run.');
-  } else {
-    print('Check FAILED: a parallel run produced different word counts.');
-    exitCode = 1;
-  }
-}
-
-/// Runs [job] [runs] times. Returns the median time and the job's result.
-Future<(Duration, Map<String, int>)> timeIt(
-  int runs,
-  Future<Map<String, int>> Function() job,
-) async {
-  final times = <Duration>[];
-  var result = <String, int>{};
-  for (var i = 0; i < runs; i++) {
-    final watch = Stopwatch()..start();
-    result = await job();
-    watch.stop();
-    times.add(watch.elapsed);
-  }
-  times.sort();
-  return (times[times.length ~/ 2], result);
-}
-
-void printRow(String label, Duration time, Duration baseline, bool? matches) {
-  final speedup = baseline.inMicroseconds / max(1, time.inMicroseconds);
-  final speedupText = '${speedup.toStringAsFixed(2)}x';
-  // A switch expression; the compiler checks that every case of bool? is
-  // handled (null, true, false).
-  final check = switch (matches) {
-    null => '(baseline)',
-    true => 'yes',
-    false => 'NO',
-  };
-  print('${label.padRight(24)}${formatMillis(time).padLeft(10)}'
-      '${speedupText.padLeft(10)}   $check');
-}
-
-/// Every .txt file under [folder], sorted so the order is the same on
-/// every machine.
-List<String> findTextFiles(String folder) => [
-      for (final entity in Directory(folder).listSync(recursive: true))
-        if (entity is File && entity.path.toLowerCase().endsWith('.txt'))
-          entity.path,
-    ]..sort();
-
-/// Parses the command line, or prints an error and returns null.
-Options? tryParseArgs(List<String> args) {
-  try {
-    return parseArgs(args);
-  } on FormatException catch (e) {
-    stderr.writeln('Error: ${e.message}');
-    stderr.writeln('');
-    stderr.writeln(usage);
-    return null;
-  }
-}
-
-Options parseArgs(List<String> args) {
-  String? folder;
-  List<int>? isolates;
+  var folder = 'data';
+  var isolateCounts = defaultIsolateCounts();
   var runs = 3;
   var top = 10;
 
   for (var i = 0; i < args.length; i++) {
-    final arg = args[i];
-    switch (arg) {
+    switch (args[i]) {
       case '--isolates':
-        isolates = valueAfter(args, ++i, arg)
-            .split(',')
-            .map(parsePositiveInt)
-            .toList();
+        isolateCounts = args[++i].split(',').map(int.parse).toList();
       case '--runs':
-        runs = parsePositiveInt(valueAfter(args, ++i, arg));
+        runs = int.parse(args[++i]);
       case '--top':
-        top = parsePositiveInt(valueAfter(args, ++i, arg));
-      case _ when arg.startsWith('-'):
-        throw FormatException('Unknown option: $arg');
+        top = int.parse(args[++i]);
       default:
-        if (folder != null) {
-          throw FormatException('Only one folder can be given.');
-        }
-        folder = arg;
+        folder = args[i];
     }
   }
 
-  if (folder == null) {
-    throw FormatException('Missing the <folder> argument.');
+  if (!Directory(folder).existsSync()) {
+    print('Folder "$folder" not found. '
+        'Run "dart run bin/generate_corpus.dart" first.');
+    exitCode = 1;
+    return;
   }
-  return (
-    folder: folder,
-    isolates: isolates ?? defaultIsolateCounts(),
-    runs: runs,
-    top: top,
-  );
+
+  final paths = [
+    for (final file in Directory(folder).listSync(recursive: true))
+      if (file is File && file.path.endsWith('.txt')) file.path,
+  ]..sort();
+  final megabytes =
+      paths.fold<int>(0, (sum, path) => sum + File(path).lengthSync()) /
+          (1024 * 1024);
+
+  print('${paths.length} files, ${megabytes.toStringAsFixed(1)} MB, '
+      '${Platform.numberOfProcessors} CPU cores');
+  print('Each version runs $runs times. The middle time is shown.');
+  print('');
+
+  // One untimed practice pass, so the first timed run doesn't also pay for
+  // loading the files from disk and warming up Dart.
+  countFiles(paths);
+
+  final (oneCoreTime, oneCoreCounts) =
+      await timeIt(runs, () async => countFiles(paths));
+
+  print('Version           Time   Speedup   Same answer?');
+  print('-' * 50);
+  printRow('1 core', oneCoreTime, oneCoreTime, null);
+
+  var allMatch = true;
+  final breakdown = <(int, Duration, Duration)>[];
+  for (final n in isolateCounts) {
+    final (time, (counts, counting)) =
+        await timeIt(runs, () => countFilesInParallel(paths, n));
+    final matches = sameCounts(oneCoreCounts, counts);
+    allMatch = allMatch && matches;
+    breakdown.add((n, time, counting));
+    printRow('$n isolate${n == 1 ? '' : 's'}', time, oneCoreTime, matches);
+  }
+
+  print('');
+  print('Where the time goes');
+  print('Isolates      Ideal   Counting   Overhead');
+  print('-' * 42);
+  for (final (n, time, counting) in breakdown) {
+    print('${'$n'.padRight(8)}'
+        '${ms(oneCoreTime ~/ n).padLeft(11)}'
+        '${ms(counting).padLeft(11)}'
+        '${ms(time - counting).padLeft(11)}');
+  }
+  print('Ideal is a perfect speedup. Counting is the slowest isolate.');
+  print('Overhead is starting the isolates and combining their results.');
+
+  print('');
+  print('${withCommas(totalWords(oneCoreCounts))} words, '
+      '${withCommas(oneCoreCounts.length)} different words. Most common:');
+  final topList = topWords(oneCoreCounts, top);
+  for (var i = 0; i < topList.length; i++) {
+    final (word, count) = topList[i];
+    print('${'${i + 1}.'.padLeft(4)} ${word.padRight(10)}'
+        '${withCommas(count).padLeft(10)}');
+  }
+
+  print('');
+  if (allMatch) {
+    print('Check passed: every version got the same word counts.');
+  } else {
+    print('Check FAILED: some versions got different word counts.');
+    exitCode = 1;
+  }
 }
 
-String valueAfter(List<String> args, int index, String option) {
-  if (index >= args.length) {
-    throw FormatException('$option needs a value.');
+/// Runs [job] several times and returns the middle time and its result.
+Future<(Duration, T)> timeIt<T>(int runs, Future<T> Function() job) async {
+  final results = <(Duration, T)>[];
+  for (var i = 0; i < runs; i++) {
+    final clock = Stopwatch()..start();
+    final result = await job();
+    results.add((clock.elapsed, result));
   }
-  return args[index];
+  results.sort((a, b) => a.$1.compareTo(b.$1));
+  return results[results.length ~/ 2];
 }
 
-int parsePositiveInt(String text) {
-  final value = int.tryParse(text.trim());
-  if (value == null || value < 1) {
-    throw FormatException('Expected a positive whole number, got "$text".');
-  }
-  return value;
+void printRow(String label, Duration time, Duration oneCore, bool? matches) {
+  final speedup = oneCore.inMicroseconds / max(1, time.inMicroseconds);
+  final answer = switch (matches) {
+    null => '-',
+    true => 'yes',
+    false => 'NO',
+  };
+  print('${label.padRight(12)}${ms(time).padLeft(10)}'
+      '${'${speedup.toStringAsFixed(2)}x'.padLeft(10)}   $answer');
 }
 
-/// 1, 2, 4, 8, ... up to (and including) the number of CPU cores.
+/// 1, 2, 4, 8, ... up to the number of CPU cores.
 List<int> defaultIsolateCounts() {
   final cores = Platform.numberOfProcessors;
-  final counts = <int>[];
-  for (var n = 1; n < cores; n *= 2) {
-    counts.add(n);
-  }
-  counts.add(cores);
-  return counts;
+  return [for (var n = 1; n < cores; n *= 2) n, cores];
 }
 
-String formatMillis(Duration d) => '${withCommas(d.inMilliseconds)} ms';
+String ms(Duration d) => '${withCommas(d.inMilliseconds)} ms';
 
-String formatMegabytes(int bytes) =>
-    '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-
-/// 1234567 -> "1,234,567"
 String withCommas(int n) {
   final digits = n.toString();
   final buffer = StringBuffer();

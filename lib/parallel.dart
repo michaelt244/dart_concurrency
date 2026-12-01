@@ -1,5 +1,5 @@
-/// The parallel version: split the files into groups and count each group
-/// in its own isolate, then merge the partial results.
+/// The parallel version: split the files into groups, count each group in
+/// its own isolate, then add the results together.
 library;
 
 import 'dart:io';
@@ -8,51 +8,43 @@ import 'dart:math';
 
 import 'word_count.dart';
 
-/// Counts words across [paths] using up to [isolates] worker isolates.
-Future<Map<String, int>> countFilesInParallel(
+/// Returns the word counts and how long the slowest isolate spent counting.
+Future<(Map<String, int>, Duration)> countFilesInParallel(
   List<String> paths,
   int isolates,
 ) async {
   final groups = splitBySize(paths, isolates);
 
-  // Start every worker at once, then wait for all of them to finish.
-  // Future.wait doesn't block the main isolate; it just completes when
-  // every worker has sent its result back.
-  final partialCounts = await Future.wait([
-    for (final group in groups) _countInWorker(group),
+  // Start every isolate at once and wait until they've all sent results back.
+  final results = await Future.wait([
+    for (final group in groups) countInIsolate(group),
   ]);
 
-  // Back in the main isolate: combine the workers' partial results.
   final total = <String, int>{};
-  for (final partial in partialCounts) {
-    mergeInto(total, partial);
+  var slowest = Duration.zero;
+  for (final (counts, time) in results) {
+    mergeInto(total, counts);
+    if (time > slowest) slowest = time;
   }
-  return total;
+  return (total, slowest);
 }
 
-/// Runs [countFiles] on [group] inside a brand-new isolate.
+/// Counts [group] in a new isolate. The isolate has its own memory, so it
+/// can't touch anything in the main isolate. It only gets file names, reads
+/// the files itself, and sends back its counts and how long it took.
 ///
-/// Isolate.run:
-///   1. spawns a new isolate with its own memory heap (and its own copy of
-///      every global variable), so it cannot see or modify ours,
-///   2. runs the function there,
-///   3. sends the return value back to the main isolate as a message, and
-///   4. shuts the worker down.
-///
-/// The only thing the worker receives is `group`, a list of file paths.
-/// The worker reads the files itself, so the large file contents never have
-/// to be copied between isolates. Only the small word-count map comes back.
-///
-/// (This is a separate, non-async function on purpose: the closure passed to
-/// Isolate.run should capture only `group` and nothing else.)
-Future<Map<String, int>> _countInWorker(List<String> group) =>
-    Isolate.run(() => countFiles(group));
+/// This is its own small function so the closure only captures `group`.
+Future<(Map<String, int>, Duration)> countInIsolate(List<String> group) =>
+    Isolate.run(() => timedCount(group));
 
-/// Splits [paths] into at most [groups] lists with roughly equal total size
-/// in bytes, so no isolate is stuck with much more work than the others.
-///
-/// Greedy strategy: take files from largest to smallest and always give the
-/// next file to the group that currently has the least work.
+(Map<String, int>, Duration) timedCount(List<String> group) {
+  final clock = Stopwatch()..start();
+  final counts = countFiles(group);
+  return (counts, clock.elapsed);
+}
+
+/// Splits the files into groups of about the same total size: biggest file
+/// first, always to the group with the least work so far.
 List<List<String>> splitBySize(List<String> paths, int groups) {
   final groupCount = min(groups, paths.length);
   final sizes = {for (final path in paths) path: File(path).lengthSync()};

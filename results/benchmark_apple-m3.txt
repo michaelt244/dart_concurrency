@@ -1,85 +1,98 @@
-Machine:  Mac15,3, Apple M3
-Cores:    8 (4 performance + 4 efficiency)
-Memory:   16 GB
+Machine:  Apple M3 MacBook Pro (Mac15,3), 8 cores (4 performance + 4 efficiency), 16 GB
 OS:       macOS 27.2.1
-Dart:     Dart SDK version: 3.14.1 (stable) (Tue Nov 17 00:01:24 2026 -0800) on "macos_arm64"
+Dart:     Dart SDK version: 3.14.1 
+Java:     openjdk version "11.0.31" 2026-04-21 LTS
 Date:     2026-11-29
 
-================================================================
-1) JIT (the README's main command)
-   dart run bin/generate_corpus.dart
-   dart run bin/wordfreq.dart data
-================================================================
-Corpus:    16 files, 43.0 MB in "data"
-CPU cores: 8
-Runs:      each version runs 3 time(s); median time shown
+== dart run bin/wordfreq.dart data ==
 
-Version                       Time   Speedup   Same result?
-------------------------------------------------------------
-sequential                1,839 ms     1.00x   (baseline)
-parallel, 1 isolate       1,837 ms     1.00x   yes
-parallel, 2 isolates        993 ms     1.85x   yes
-parallel, 4 isolates        545 ms     3.37x   yes
-parallel, 8 isolates        600 ms     3.06x   yes
+16 files, 43.0 MB, 8 CPU cores
+Each version runs 3 times. The middle time is shown.
 
-Total words:  8,000,000
-Unique words: 5,000
+Version           Time   Speedup   Same answer?
+--------------------------------------------------
+1 core        1,892 ms     1.00x   -
+1 isolate     1,994 ms     0.95x   yes
+2 isolates    1,069 ms     1.77x   yes
+4 isolates      573 ms     3.30x   yes
+8 isolates      637 ms     2.97x   yes
 
-Top 10 words:
-  1. the                  879,723
-  2. of                   440,213
-  3. and                  293,227
-  4. to                   219,704
-  5. a                    176,494
-  6. in                   146,557
-  7. is                   125,151
-  8. it                   109,859
-  9. you                   97,961
- 10. that                  87,659
+Where the time goes
+Isolates      Ideal   Counting   Overhead
+------------------------------------------
+1          1,892 ms   1,993 ms       0 ms
+2            946 ms   1,068 ms       1 ms
+4            473 ms     572 ms       1 ms
+8            236 ms     635 ms       2 ms
+Ideal is a perfect speedup. Counting is the slowest isolate.
+Overhead is starting the isolates and combining their results.
 
-Check passed: every parallel run produced exactly the same word counts as the sequential run.
+8,000,000 words, 5,000 different words. Most common:
+  1. the          879,723
+  2. of           440,213
+  3. and          293,227
+  4. to           219,704
+  5. a            176,494
+  6. in           146,557
+  7. is           125,151
+  8. it           109,859
+  9. you           97,961
+ 10. that          87,659
 
-================================================================
-2) AOT native executable (README step 4, optional)
-   dart compile exe bin/wordfreq.dart -o wordfreq
-   ./wordfreq data
-================================================================
-Corpus:    16 files, 43.0 MB in "data"
-CPU cores: 8
-Runs:      each version runs 3 time(s); median time shown
+Check passed: every version got the same word counts.
 
-Version                       Time   Speedup   Same result?
-------------------------------------------------------------
-sequential                1,798 ms     1.00x   (baseline)
-parallel, 1 isolate       1,806 ms     1.00x   yes
-parallel, 2 isolates        942 ms     1.91x   yes
-parallel, 4 isolates        504 ms     3.56x   yes
-parallel, 8 isolates        396 ms     4.53x   yes
+== Compiled: dart compile exe bin/wordfreq.dart -o wordfreq, then ./wordfreq data ==
 
-Total words:  8,000,000
-Unique words: 5,000
+16 files, 43.0 MB, 8 CPU cores
+Each version runs 3 times. The middle time is shown.
 
-Top 10 words:
-  1. the                  879,723
-  2. of                   440,213
-  3. and                  293,227
-  4. to                   219,704
-  5. a                    176,494
-  6. in                   146,557
-  7. is                   125,151
-  8. it                   109,859
-  9. you                   97,961
- 10. that                  87,659
+Version           Time   Speedup   Same answer?
+--------------------------------------------------
+1 core        1,872 ms     1.00x   -
+1 isolate     1,994 ms     0.94x   yes
+2 isolates      992 ms     1.89x   yes
+4 isolates      538 ms     3.48x   yes
+8 isolates      406 ms     4.61x   yes
 
-Check passed: every parallel run produced exactly the same word counts as the sequential run.
+Where the time goes
+Isolates      Ideal   Counting   Overhead
+------------------------------------------
+1          1,872 ms   1,993 ms       0 ms
+2            936 ms     991 ms       0 ms
+4            468 ms     537 ms       1 ms
+8            234 ms     404 ms       2 ms
+Ideal is a perfect speedup. Counting is the slowest isolate.
+Overhead is starting the isolates and combining their results.
 
-================================================================
-3) Isolation demo
-   dart run bin/isolation_demo.dart
-================================================================
-Main isolate, before:   counter = 0
-Worker isolate:         counter = 1000 (after adding 1 a thousand times)
-Main isolate, after:    counter = 0
+8,000,000 words, 5,000 different words. Most common:
+  1. the          879,723
+  2. of           440,213
+  3. and          293,227
+  4. to           219,704
+  5. a            176,494
+  6. in           146,557
+  7. is           125,151
+  8. it           109,859
+  9. you           97,961
+ 10. that          87,659
 
-The worker changed its own copy of `counter`. The main isolate's copy never changed.
-Data only came back as the message returned by Isolate.run.
+Check passed: every version got the same word counts.
+
+== dart run bin/isolation_demo.dart ==
+
+Main isolate before:  counter = 0
+Worker isolate:       counter = 1000
+Main isolate after:   counter = 0
+
+The worker only changed its own copy of counter.
+
+== java java/RaceDemo.java ==
+
+Two threads each add 1 to the same counter 1,000,000 times.
+The total should be 2,000,000.
+
+No lock, try 1  counter = 1,029,070   970,930 lost
+No lock, try 2  counter = 1,020,671   979,329 lost
+No lock, try 3  counter = 1,928,124   71,876 lost
+
+With lock      counter = 2,000,000   correct
